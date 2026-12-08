@@ -45,11 +45,9 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 
 {{/* Image reference with optional immutable digest. */}}
 {{- define "wanderer.image" -}}
-{{- if .digest }}
-{{- printf "%s@%s" .repository .digest }}
-{{- else }}
-{{- printf "%s:%s" .repository .tag }}
-{{- end }}
+{{- .repository -}}
+{{- with .tag }}:{{ . }}{{ end -}}
+{{- with .digest }}@{{ . }}{{ end -}}
 {{- end }}
 
 {{/* Secret name used by the chart. */}}
