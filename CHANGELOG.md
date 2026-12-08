@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.6 (2026-12-08)
+
+### Fixes
+
+- preserve image tags when pinned by digest
+
 ## 0.4.5 (2026-11-14)
 
 ### Fixes
