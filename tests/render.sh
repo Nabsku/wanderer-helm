@@ -41,16 +41,52 @@ helm template wanderer "$chart" -n wanderer \
 python3 "$root/tests/assert_render.py" "$out/curl-tag.yaml" --mode minimal \
   --curl-image "$curl_repository:8.18.0-mirror" --curl-pull-policy Always
 
-# Synthetic digest tests rendering only; no image is fetched.
-curl_digest="sha256:$(printf '%064d' 0)"
+# The Garmin example renders every workload and helper. Pin all their default
+# tags with a synthetic digest; no image is fetched.
+image_digest="sha256:$(printf '%064d' 0)"
+image_pins=()
+for image in web.image database.image search.image garminSync.image tools.curl.image; do
+  image_pins+=(--set-string "$image.digest=$image_digest")
+done
+helm template wanderer "$chart" -n wanderer \
+  -f "$root/examples/values-garmin-sync.yaml" \
+  "${image_pins[@]}" > "$out/garmin-pinned.yaml"
+python3 - "$root/tests" "$out/garmin.yaml" "$out/garmin-pinned.yaml" "$image_digest" <<'PY'
+import re
+import sys
+sys.path.insert(0, sys.argv[1])
+from assert_render import load
+
+def images(path):
+    for doc in load(path):
+        if doc["kind"] in ("Deployment", "StatefulSet"):
+            pod = doc["spec"]["template"]["spec"]
+        elif doc["kind"] == "CronJob":
+            pod = doc["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+        elif doc["kind"] == "Pod":
+            pod = doc["spec"]
+        else:
+            continue
+        for field in ("initContainers", "containers"):
+            for container in pod.get(field, []):
+                yield container["image"]
+
+tagged = list(images(sys.argv[2]))
+assert len(tagged) == 7, tagged
+assert all(re.fullmatch(r"[^@\s]+:[^/:@\s]+", image) for image in tagged), tagged
+expected = [f"{image}@{sys.argv[4]}" for image in tagged]
+actual = list(images(sys.argv[3]))
+assert actual == expected, f"expected {expected}, got {actual}"
+PY
+
 helm template wanderer "$chart" -n wanderer \
   -f "$root/examples/values-minimal.yaml" \
   --set-string tools.curl.image.repository="$curl_repository" \
-  --set-string tools.curl.image.tag=8.18.0-mirror \
-  --set-string tools.curl.image.digest="$curl_digest" \
+  --set-string tools.curl.image.tag= \
+  --set-string tools.curl.image.digest="$image_digest" \
   --set tools.curl.image.pullPolicy=Never > "$out/curl-digest.yaml"
 python3 "$root/tests/assert_render.py" "$out/curl-digest.yaml" --mode minimal \
-  --curl-image "$curl_repository@$curl_digest" --curl-pull-policy Never
+  --curl-image "$curl_repository@$image_digest" --curl-pull-policy Never
 
 if helm lint "$chart" >/dev/null 2>&1; then
   echo "expected default values to fail because web.origin and publicPocketbaseURL are required" >&2
@@ -103,6 +139,13 @@ if helm lint "$chart" -f "$root/examples/values-minimal.yaml" \
   exit 1
 fi
 grep -q tools.curl.image.digest "$out/curl-digest.log"
+
+if helm lint "$chart" -f "$root/examples/values-minimal.yaml" \
+  --set-string tools.curl.image.tag= >"$out/curl-tag.log" 2>&1; then
+  echo "expected a curl image without a tag or digest to fail schema validation" >&2
+  exit 1
+fi
+grep -q tools.curl.image.tag "$out/curl-tag.log"
 
 if helm lint "$chart" -f "$root/examples/values-minimal.yaml" \
   --set tools.curl.image.pullPolicy=Sometimes >"$out/curl-policy.log" 2>&1; then

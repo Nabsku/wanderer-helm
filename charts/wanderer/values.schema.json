@@ -80,8 +80,7 @@
           "minLength": 1
         },
         "tag": {
-          "type": "string",
-          "minLength": 1
+          "type": "string"
         },
         "digest": {
           "type": "string",
@@ -98,10 +97,26 @@
       },
       "required": [
         "repository",
-        "tag",
         "digest",
         "pullPolicy"
-      ]
+      ],
+      "if": {
+        "properties": {
+          "digest": {
+            "const": ""
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "tag": {
+            "minLength": 1
+          }
+        },
+        "required": [
+          "tag"
+        ]
+      }
     },
     "resources": {
       "type": "object",
